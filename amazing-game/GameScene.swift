@@ -31,6 +31,10 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
     /// Two stacked sprites that scroll downward as a tiling parallax band.
     private let midLayerNodes = [SKSpriteNode(), SKSpriteNode()]
     private let nearLayerNodes = [SKSpriteNode(), SKSpriteNode()]
+    /// Tier-tinted atmospheric wash that pushes the parallax back so
+    /// obstacles read clearly against it. Sits above the near layer and
+    /// below the obstacle layer.
+    private let hazeSprite = SKSpriteNode(color: .clear, size: .zero)
 
     // MARK: - Gameplay nodes
 
@@ -158,6 +162,12 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
             node.alpha = 0.85
             addChild(node)
         }
+
+        hazeSprite.zPosition = -200
+        hazeSprite.alpha = 0.38
+        hazeSprite.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+        hazeSprite.color = currentTier.skyTop
+        addChild(hazeSprite)
     }
 
     private func configureBezels() {
@@ -195,6 +205,10 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         // Sky covers entire scene so the bezels feel intentional.
         skySprite.position = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
         skySprite.size = size
+
+        // Haze fills the play area only — bezels cover the rest.
+        hazeSprite.position = CGPoint(x: playArea.midX, y: playArea.midY)
+        hazeSprite.size = playArea.size
 
         // Mountains fill the playArea exactly.
         farSprite.position = CGPoint(x: playArea.midX, y: playArea.midY)
@@ -746,11 +760,13 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
                 .fadeAlpha(to: mountainAlpha, duration: 0.6),
                 .colorize(with: tier.skyTop, colorBlendFactor: mountainBlend, duration: 0.6),
             ]))
+            hazeSprite.run(.colorize(with: tier.skyTop, colorBlendFactor: 1.0, duration: 0.6))
         } else {
             skySprite.texture = next
             farSprite.alpha = mountainAlpha
             farSprite.color = tier.skyTop
             farSprite.colorBlendFactor = mountainBlend
+            hazeSprite.color = tier.skyTop
         }
     }
 
