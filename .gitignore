@@ -1,0 +1,62 @@
+# Xcode
+
+DerivedData/
+build/
+*.xcworkspace
+!default.xcworkspace
+xcuserdata/
+*.xcuserstate
+
+# Swift Package Manager
+
+.build/
+Packages/
+Package.resolved
+
+# CocoaPods (if used)
+
+Pods/
+Podfile.lock
+
+# Carthage (if used)
+
+Carthage/Build/
+
+# Fastlane
+
+fastlane/report.xml
+fastlane/Preview.html
+fastlane/screenshots/
+fastlane/test_output/
+
+# macOS
+
+.DS_Store
+
+# Logs
+
+*.log
+
+# Archives
+
+*.xcarchive
+
+# Playgrounds
+
+timeline.xctimeline
+playground.xcworkspace
+
+# SwiftPM user settings
+
+.swiftpm/xcode/package.xcworkspace/contents.xcworkspacedata
+.swiftpm/xcode/xcuserdata/
+
+# Temporary files
+
+*.swp
+*.lock
+
+# Environment files
+
+.env
+
