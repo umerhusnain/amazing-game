@@ -119,8 +119,7 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         obstacleTimer += dt
         if obstacleTimer >= nextObstacleInterval {
             obstacleTimer = 0
-            nextObstacleInterval = Double.random(in: 1.05...1.45)
-            spawnObstaclePair()
+            spawnObstaclePair()           // sets nextObstacleInterval based on current difficulty
         }
         updateBirdRotation()
         clampBirdToPlayArea()
@@ -260,20 +259,54 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
                                      y: playArea.midY + playArea.height * 0.22)
 
         // Wooden plate behind the prompt — 512×160 source = 3.2:1.
-        let plateWidth = playArea.width * 0.66
+        // The carved wooden frame eats ~14% of the plate width on each side
+        // and ~18% of the height on top/bottom, so text must live inside that.
+        let plateWidth = playArea.width * 0.70
         let plateHeight = plateWidth / 3.2
         promptPlate.size = CGSize(width: plateWidth, height: plateHeight)
         promptPlate.position = CGPoint(x: playArea.midX,
                                        y: playArea.midY - playArea.height * 0.22)
-        promptLabel.fontSize = plateHeight * 0.42
 
-        gameOverPlate.size = CGSize(width: plateWidth * 1.05, height: plateHeight * 1.4)
+        let promptInnerWidth  = plateWidth  * 0.72
+        let promptInnerHeight = plateHeight * 0.62
+        promptLabel.fontSize = plateHeight * 0.46
+        fitLabel(promptLabel, maxWidth: promptInnerWidth, maxHeight: promptInnerHeight)
+
+        // Game-over plate is a bit larger because it carries two stacked lines.
+        let goPlateWidth = plateWidth * 1.20
+        let goPlateHeight = goPlateWidth / 3.2
+        gameOverPlate.size = CGSize(width: goPlateWidth, height: goPlateHeight)
         gameOverPlate.position = CGPoint(x: playArea.midX,
                                          y: playArea.midY + playArea.height * 0.04)
-        gameOverLabel.fontSize = plateHeight * 0.62
-        gameOverLabel.position = CGPoint(x: 0, y: plateHeight * 0.18)
-        restartLabel.fontSize = plateHeight * 0.34
-        restartLabel.position = CGPoint(x: 0, y: -plateHeight * 0.32)
+
+        let goInnerWidth = goPlateWidth * 0.72
+        gameOverLabel.fontSize = goPlateHeight * 0.42
+        fitLabel(gameOverLabel,
+                 maxWidth: goInnerWidth,
+                 maxHeight: goPlateHeight * 0.40)
+        gameOverLabel.position = CGPoint(x: 0, y: goPlateHeight * 0.14)
+
+        restartLabel.fontSize = goPlateHeight * 0.22
+        fitLabel(restartLabel,
+                 maxWidth: goInnerWidth,
+                 maxHeight: goPlateHeight * 0.22)
+        restartLabel.position = CGPoint(x: 0, y: -goPlateHeight * 0.22)
+    }
+
+    /// Shrinks a label's font size so its rendered frame fits inside
+    /// `maxWidth` × `maxHeight`. Never grows the label.
+    private func fitLabel(_ label: SKLabelNode,
+                          maxWidth: CGFloat,
+                          maxHeight: CGFloat) {
+        guard label.text?.isEmpty == false else { return }
+        let frame = label.frame
+        guard frame.width > 0, frame.height > 0 else { return }
+        let widthScale = maxWidth / frame.width
+        let heightScale = maxHeight / frame.height
+        let scale = min(1.0, min(widthScale, heightScale))
+        if scale < 1.0 {
+            label.fontSize *= scale
+        }
     }
 
     // MARK: - Bird
@@ -351,7 +384,7 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         promptPlate.texture = plateTexture
         promptPlate.zPosition = 99
         addChild(promptPlate)
-        promptLabel.text = "TAP LEFT OR RIGHT TO CLIMB"
+        promptLabel.text = "TAP LEFT OR RIGHT"
         promptLabel.fontColor = SKColor(red: 1.00, green: 0.92, blue: 0.72, alpha: 1)
         promptLabel.zPosition = 1
         promptLabel.horizontalAlignmentMode = .center
@@ -370,7 +403,7 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         gameOverLabel.verticalAlignmentMode = .center
         gameOverPlate.addChild(gameOverLabel)
 
-        restartLabel.text = "Tap to climb again"
+        restartLabel.text = "Tap to retry"
         restartLabel.fontColor = SKColor(red: 0.95, green: 0.86, blue: 0.62, alpha: 0.95)
         restartLabel.zPosition = 1
         restartLabel.horizontalAlignmentMode = .center
@@ -435,6 +468,7 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         bird.physicsBody?.velocity = CGVector(dx: 0, dy: -160 * unit)
         playSoundIfAvailable(SoundCatalog.hit)
         gameOverLabel.text = "ALTITUDE \(altitude)m"
+        layoutHUD()                 // re-fit the label to its plate at the new text length
         gameOverPlate.alpha = 0
         gameOverPlate.run(.fadeIn(withDuration: 0.25))
     }
@@ -493,19 +527,61 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         playSoundIfAvailable(SoundCatalog.jump)
     }
 
+    // MARK: - Difficulty curve
+
+    /// 0 at altitudes ≤ 2 (gentle warm-up), ramps linearly to 1.0 by
+    /// altitude 30, then plateaus. All three difficulty levers (gap width,
+    /// scroll duration, spawn cadence) read this so they ramp together.
+    private var difficulty: CGFloat {
+        let raw = (CGFloat(altitude) - 2) / 28.0
+        return min(1.0, max(0, raw))
+    }
+
+    private struct SpawnParameters {
+        let duration: TimeInterval        // seconds for an obstacle to traverse the screen
+        let intervalRange: ClosedRange<TimeInterval>  // spacing between spawns
+        let gapRange: ClosedRange<CGFloat>            // horizontal gap between left/right gates
+    }
+
+    private func currentSpawnParameters() -> SpawnParameters {
+        let d = difficulty
+
+        // Scroll duration: 4.2s at start → 2.7s at peak.
+        let duration = 4.2 - 1.5 * Double(d)
+
+        // Spawn cadence: hold roughly the same vertical density (interval / duration ratio).
+        let intervalLow  = duration * 0.26
+        let intervalHigh = duration * 0.34
+
+        // Gap width: a generous easy floor, narrowing toward a hard floor that's
+        // still ~1.7× the bird's width so the player can always thread through.
+        let easyMin = max(280 * unit, bird.size.width * 2.6)
+        let hardMin = max(165 * unit, bird.size.width * 1.7)
+        let minGap = easyMin + (hardMin - easyMin) * d
+
+        let easyMax = max(minGap + 60 * unit, playArea.width * 0.50)
+        let hardMax = max(minGap + 40 * unit, playArea.width * 0.30)
+        let maxGap = easyMax + (hardMax - easyMax) * d
+
+        return SpawnParameters(
+            duration: duration,
+            intervalRange: intervalLow...intervalHigh,
+            gapRange: minGap...max(minGap + 5 * unit, maxGap))
+    }
+
     // MARK: - Obstacles (sprite-based leaf gates)
 
     private func spawnObstaclePair() {
-        let minGap = max(220 * unit, bird.size.width * 2.6)
-        let maxGap = max(minGap + 30 * unit, playArea.width * 0.46)
-        let gapWidth = CGFloat.random(in: minGap...maxGap)
+        let params = currentSpawnParameters()
+        nextObstacleInterval = Double.random(in: params.intervalRange)
+
+        let gapWidth = CGFloat.random(in: params.gapRange)
         let lowerX = playArea.minX + gapWidth * 0.5 + 30 * unit
         let upperX = playArea.maxX - gapWidth * 0.5 - 30 * unit
         let gapCenterX = CGFloat.random(in: lowerX...max(lowerX, upperX))
 
         let spawnY = playArea.maxY + 160 * unit
         let travel = playArea.height + 360 * unit
-        let duration: TimeInterval = 4.2
 
         let leftWidth  = max(80 * unit, (gapCenterX - gapWidth * 0.5) - playArea.minX)
         let rightWidth = max(80 * unit, playArea.maxX - (gapCenterX + gapWidth * 0.5))
@@ -514,15 +590,15 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
                     position: CGPoint(x: playArea.minX + leftWidth * 0.5, y: spawnY),
                     side: .left,
                     travel: travel,
-                    duration: duration)
+                    duration: params.duration)
         addLeafGate(width: rightWidth,
                     position: CGPoint(x: playArea.maxX - rightWidth * 0.5, y: spawnY),
                     side: .right,
                     travel: travel,
-                    duration: duration)
+                    duration: params.duration)
         addScoreGate(position: CGPoint(x: gapCenterX, y: spawnY),
                      travel: travel,
-                     duration: duration)
+                     duration: params.duration)
     }
 
     private enum GateSide { case left, right }
