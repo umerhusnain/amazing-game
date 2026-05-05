@@ -1,0 +1,12 @@
+{
+  "images" : [
+    {
+      "filename" : "bg_far_dawn_mountains.png",
+      "idiom" : "universal"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}
